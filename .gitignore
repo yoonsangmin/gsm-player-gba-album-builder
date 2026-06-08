@@ -1,0 +1,11 @@
+.gsmplayer-gba/
+.tools/
+dist/
+*.gba
+*.gbfs
+*.sav
+*.zip
+*.log
+*.tmp
+Thumbs.db
+desktop.ini
