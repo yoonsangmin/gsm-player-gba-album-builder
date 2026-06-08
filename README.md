@@ -66,6 +66,20 @@ Use this if you want to skip online artwork search:
 
 WAV works directly. MP3, FLAC, M4A, AAC, OGG, OPUS, and WMA are converted through FFmpeg.
 
+## Credits
+
+This project is a small PowerShell wrapper around existing tools and projects:
+
+- GSM Player GBA UI fork: `benwiley4000/gsmplayer-gba`
+- Original GSM Player/GSM GBA work: Damian Yerrick / pinobatch
+- FFmpeg for audio conversion
+- Node.js for the bundled artwork conversion script used by the GSM Player fork
+- ImageMagick for album artwork resizing
+- devkitPro/devkitARM/libgba for GBA builds
+
+This repository does not vendor those upstream projects. `InstallRequirements.ps1` downloads
+or updates them into local ignored folders such as `.gsmplayer-gba/` and `.tools/`.
+
 ## Update
 
 Run this again whenever you want to update the GSM source fork or repair missing tools:

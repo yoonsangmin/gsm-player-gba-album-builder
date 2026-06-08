@@ -149,7 +149,8 @@ function Get-AudioMetadataCandidate {
 
     foreach ($file in ($AudioFiles | Select-Object -First 8)) {
         try {
-            $json = & $FfprobePath -v quiet -print_format json -show_entries format_tags "$($file.FullName)"
+            $tagEntries = "format_tags=album,ALBUM,album_artist,ALBUMARTIST,artist,ARTIST,composer,COMPOSER,performer,PERFORMER"
+            $json = & $FfprobePath -v quiet -print_format json -show_entries $tagEntries "$($file.FullName)"
             if (-not $json) {
                 continue
             }
@@ -395,7 +396,8 @@ $index = 1
 foreach ($file in $audioFiles) {
     $safeBase = [IO.Path]::GetFileNameWithoutExtension($file.Name)
     $safeBase = $safeBase -replace '^\s*\d+[\s._-]+', ''
-    $safeBase = $safeBase -replace '[^\w .()-]', '_'
+    $safeBase = $safeBase -replace '[^A-Za-z0-9 .()-]', '_'
+    $safeBase = ($safeBase -replace '_+', '_').Trim(" _.-")
     if ([string]::IsNullOrWhiteSpace($safeBase)) {
         $safeBase = "Track $index"
     }
@@ -407,36 +409,51 @@ foreach ($file in $audioFiles) {
         Copy-Item -LiteralPath $file.FullName -Destination $targetPath
     } else {
         & $ffmpegPath -hide_banner -loglevel error -y -i $file.FullName -ac 1 -ar 44100 $targetPath
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $targetPath)) {
+            throw "FFmpeg failed to convert '$($file.FullName)' to '$targetPath'."
+        }
     }
 
     $index++
 }
 
-Set-Location $sourceDir
+Push-Location $sourceDir
+try {
+    Write-Host "Resizing album art..."
+    & $magickPath $albumJpg -resize 128x128 (Join-Path $artDir "leopard.jpeg")
 
-Write-Host "Resizing album art..."
-& $magickPath $albumJpg -resize 128x128 (Join-Path $artDir "leopard.jpeg")
+    Write-Host "Creating GBA album art tiles..."
+    & $nodePath (Join-Path $sourceDir "img2gba") (Join-Path $artDir "leopard.jpeg") (Join-Path $sourceDir "src")
 
-Write-Host "Creating GBA album art tiles..."
-& $nodePath (Join-Path $sourceDir "img2gba") (Join-Path $artDir "leopard.jpeg") (Join-Path $sourceDir "src")
+    Write-Host "Converting audio to GSM..."
+    foreach ($wav in (Get-ChildItem -LiteralPath $wavsDir -Filter *.wav | Sort-Object Name)) {
+        $gsmPath = Join-Path $gsmsDir ([IO.Path]::ChangeExtension($wav.Name, ".gsm"))
+        & $soxPath $wav.FullName -r 18157 -c 1 $gsmPath
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $gsmPath)) {
+            throw "SoX failed to convert '$($wav.FullName)' to '$gsmPath'."
+        }
+    }
 
-Write-Host "Converting audio to GSM..."
-foreach ($wav in (Get-ChildItem -LiteralPath $wavsDir -Filter *.wav | Sort-Object Name)) {
-    & $soxPath $wav.FullName -r 18157 -c 1 (Join-Path $gsmsDir ([IO.Path]::ChangeExtension($wav.Name, ".gsm")))
-}
+    Write-Host "Packing GSM files..."
+    $wavCount = (Get-ChildItem -LiteralPath $wavsDir -Filter *.wav).Count
+    $gsmFileItems = Get-ChildItem -LiteralPath $gsmsDir -Filter *.gsm | Sort-Object Name
+    if ($gsmFileItems.Count -ne $wavCount) {
+        throw "Track count mismatch: $wavCount WAV files but $($gsmFileItems.Count) GSM files. Aborting to avoid a ROM with missing songs."
+    }
+    $gsmFiles = $gsmFileItems | ForEach-Object { $_.FullName }
+    & $gbfsPath (Join-Path $sourceDir "gsmsongs.gbfs") $gsmFiles
 
-Write-Host "Packing GSM files..."
-$gsmFiles = Get-ChildItem -LiteralPath $gsmsDir -Filter *.gsm | Sort-Object Name | ForEach-Object { $_.FullName }
-& $gbfsPath (Join-Path $sourceDir "gsmsongs.gbfs") $gsmFiles
-
-Write-Host "Building ROM..."
-$buildDir = Join-Path $sourceDir "build"
-if (Test-Path $buildDir) {
-    Remove-Item -LiteralPath $buildDir -Recurse -Force
-}
-& $makePath -j8
-if ($LASTEXITCODE -ne 0) {
-    throw "make failed with exit code $LASTEXITCODE"
+    Write-Host "Building ROM..."
+    $buildDir = Join-Path $sourceDir "build"
+    if (Test-Path $buildDir) {
+        Remove-Item -LiteralPath $buildDir -Recurse -Force
+    }
+    & $makePath -j8
+    if ($LASTEXITCODE -ne 0) {
+        throw "make failed with exit code $LASTEXITCODE"
+    }
+} finally {
+    Pop-Location
 }
 
 $outputRoot = Join-Path $root $OutputFolder
