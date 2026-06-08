@@ -30,6 +30,27 @@ function Find-Tool {
     return $null
 }
 
+function Invoke-NativeUtf8Output {
+    param(
+        [string]$FilePath,
+        [string[]]$Arguments
+    )
+
+    $originalConsoleOutputEncoding = [Console]::OutputEncoding
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+
+    try {
+        [Console]::OutputEncoding = $utf8NoBom
+        $output = & $FilePath @Arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Command failed with exit code $LASTEXITCODE."
+        }
+        return ($output -join [Environment]::NewLine)
+    } finally {
+        [Console]::OutputEncoding = $originalConsoleOutputEncoding
+    }
+}
+
 function Add-ToolPaths {
     $devkitPro = $null
     if ($env:DEVKITPRO -and (Test-Path $env:DEVKITPRO)) {
@@ -150,7 +171,12 @@ function Get-AudioMetadataCandidate {
     foreach ($file in ($AudioFiles | Select-Object -First 8)) {
         try {
             $tagEntries = "format_tags=album,ALBUM,album_artist,ALBUMARTIST,artist,ARTIST,composer,COMPOSER,performer,PERFORMER"
-            $json = & $FfprobePath -v quiet -print_format json -show_entries $tagEntries "$($file.FullName)"
+            $json = Invoke-NativeUtf8Output -FilePath $FfprobePath -Arguments @(
+                "-v", "quiet",
+                "-print_format", "json",
+                "-show_entries", $tagEntries,
+                $file.FullName
+            )
             if (-not $json) {
                 continue
             }
