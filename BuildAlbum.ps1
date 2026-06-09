@@ -134,6 +134,17 @@ function Normalize-SearchText {
     return ($Text -replace '[^\p{L}\p{Nd}]', '').ToLowerInvariant()
 }
 
+function Remove-SearchQualifierText {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) {
+        return ""
+    }
+
+    $clean = $Text -replace '\s*[\(\[\{\uFF08\uFF3B\u3010].*?[\)\]\}\uFF09\uFF3D\u3011]\s*', ' '
+    $clean = $clean -replace '\s+', ' '
+    return $clean.Trim()
+}
+
 function Get-TagValue {
     param(
         [object]$Tags,
@@ -205,6 +216,36 @@ function Get-AudioMetadataCandidate {
     }
 
     return $null
+}
+
+function Get-SimplifiedMetadataCandidate {
+    param([object]$Candidate)
+
+    if (-not $Candidate) {
+        return $null
+    }
+
+    $album = Remove-SearchQualifierText $Candidate.album
+    $artist = Remove-SearchQualifierText $Candidate.artist
+    if ([string]::IsNullOrWhiteSpace($album)) {
+        return $null
+    }
+
+    $query = $album
+    if ((Test-KnownArtistName $artist) -and ((Normalize-SearchText $artist) -ne (Normalize-SearchText $album))) {
+        $query = "$artist $album"
+    }
+
+    if ((Normalize-SearchText $query) -eq (Normalize-SearchText $Candidate.query)) {
+        return $null
+    }
+
+    return [pscustomobject]@{
+        query = $query
+        artist = if (Test-KnownArtistName $artist) { $artist } else { $Candidate.artist }
+        album = $album
+        source = "audio metadata simplified"
+    }
 }
 
 function Get-AlbumInfo {
@@ -377,6 +418,10 @@ $folderCandidates += [pscustomobject]@{
 $searchCandidates = @()
 if ($metadataCandidate) {
     $searchCandidates += $metadataCandidate
+    $simplifiedMetadataCandidate = Get-SimplifiedMetadataCandidate $metadataCandidate
+    if ($simplifiedMetadataCandidate) {
+        $searchCandidates += $simplifiedMetadataCandidate
+    }
 }
 foreach ($candidate in $folderCandidates) {
     $normalizedCandidate = Normalize-SearchText $candidate.query
